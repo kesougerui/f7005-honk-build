@@ -26,6 +26,13 @@ jobs:
       - name: Clone ZWRT source
         run: git clone --depth 1 --branch next https://github.com/fxfall/ZWRT.git owrt
 
+      - name: Patch dwarves host tool (disable -Werror for new gcc)
+        working-directory: owrt
+        run: |
+          M=tools/dwarves/Makefile
+          grep -q 'OPENWRT_NOWERROR' "$M" || printf '\n# OPENWRT_NOWERROR: bundled libbpf fails with -Werror on new gcc\nCMAKE_HOST_OPTIONS += -DWERROR=OFF\nCMAKE_HOST_OPTIONS += "-DCMAKE_C_FLAGS=-Wno-error -Wno-discarded-qualifiers"\n' >> "$M"
+          echo '==== dwarves Makefile tail ===='; tail -6 "$M"
+
       - name: Enable kernel nfqueue/nft_queue in target config
         working-directory: owrt
         run: |
