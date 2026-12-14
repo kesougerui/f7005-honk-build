@@ -1,0 +1,44 @@
+name: probe-btf-config
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates file gawk gcc g++ patch perl python3 rsync unzip wget \
+            xz-utils zstd libncurses-dev libelf-dev libssl-dev bc git bzip2 flex bison subversion
+      - name: Clone ZWRT source
+        run: git clone --depth 1 --branch next https://github.com/fxfall/ZWRT.git owrt
+      - name: Configure and report BTF/DWARVES/kmconfig
+        working-directory: owrt
+        run: |
+          C=target/linux/zte/zx279133/config-7.3
+          sed -i 's/^# CONFIG_NETFILTER_NETLINK_QUEUE is not set$/CONFIG_NETFILTER_NETLINK_QUEUE=m/' "$C"
+          grep -q '^CONFIG_NFT_QUEUE=' "$C" || echo 'CONFIG_NFT_QUEUE=m' >> "$C"
+          { echo 'CONFIG_TARGET_zte=y'; \
+            echo 'CONFIG_TARGET_zte_zx279133=y'; \
+            echo 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y'; \
+            echo 'CONFIG_KERNEL_DEBUG_INFO=y'; \
+            echo '# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set'; \
+            echo 'CONFIG_KERNEL_DEBUG_INFO_BTF=y'; \
+            echo 'CONFIG_PACKAGE_kmod-veth=y'; \
+            echo 'CONFIG_PACKAGE_kmod-sched-core=y'; \
+            echo 'CONFIG_PACKAGE_kmod-sched-bpf=y'; \
+            echo 'CONFIG_PACKAGE_kmod-nft-queue=y'; \
+            echo 'CONFIG_PACKAGE_kmod-nfnetlink-queue=y'; \
+            echo 'CONFIG_PACKAGE_libstdcpp=y'; \
+            echo 'CONFIG_PACKAGE_libbpf1=y'; } > .config
+          make defconfig
+          echo '==== KEY SELECTIONS ===='
+          grep -E 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y|CONFIG_KERNEL_DEBUG_INFO(_BTF)?=y|CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_DWARVES=y|CONFIG_PACKAGE_(kmod-veth|kmod-sched-core|kmod-sched-bpf|kmod-nft-queue|kmod-nfnetlink-queue|libstdcpp|libbpf1)=y' .config | sort || true
+          echo '==== ASSERT ===='
+          grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config && echo "OK: KERNEL_DEBUG_INFO_BTF=y" || { echo "FAIL: KERNEL_DEBUG_INFO_BTF not set"; exit 1; }
+          grep -q '^CONFIG_DWARVES=y' .config && echo "OK: DWARVES=y (pahole will be built)" || { echo "FAIL: DWARVES not selected"; exit 1; }
+          grep -q '^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config && { echo "FAIL: DEBUG_INFO_REDUCED still y"; exit 1; } || echo "OK: DEBUG_INFO_REDUCED is off"
