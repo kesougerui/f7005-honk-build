@@ -18,56 +18,54 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends \
-            build-essential ca-certificates device-tree-compiler file gawk gcc gettext \
+            build-essential ca-certificates device-tree-compiler file gawk gcc g++ gettext \
             libncurses-dev patch perl python3 rsync unzip wget xz-utils zstd \
             libelf-dev libdw-dev libssl-dev bc git subversion bzip2 flex bison swig \
             cmake zlib1g-dev libzstd-dev libbpf-dev libcap-dev
 
-      - name: Build pahole/dwarves for BTF
-        run: |
-          git clone --depth 1 https://github.com/acmel/dwarves.git /tmp/dwarves
-          cd /tmp/dwarves && git fetch --depth 1 origin tag v1.31 && git checkout v1.31 || true
-          mkdir -p build && cd build && cmake -D__LIB=lib .. > /dev/null && make -j"$(nproc)" > /dev/null && sudo make install > /dev/null
-          pahole --version
-
       - name: Clone ZWRT source
         run: git clone --depth 1 --branch next https://github.com/fxfall/ZWRT.git owrt
 
-      - name: Patch kernel config (BTF + nfqueue + nft_queue)
+      - name: Enable kernel nfqueue/nft_queue in target config
         working-directory: owrt
         run: |
           C=target/linux/zte/zx279133/config-7.3
-          sed -i 's/^# CONFIG_DEBUG_INFO_BTF is not set$/CONFIG_DEBUG_INFO_BTF=y/' "$C"
           sed -i 's/^# CONFIG_NETFILTER_NETLINK_QUEUE is not set$/CONFIG_NETFILTER_NETLINK_QUEUE=m/' "$C"
           grep -q '^CONFIG_NFT_QUEUE=' "$C" || echo 'CONFIG_NFT_QUEUE=m' >> "$C"
-          echo '==== kernel config now ===='
-          grep -nE 'DEBUG_INFO_BTF|NETFILTER_NETLINK_QUEUE|NFT_QUEUE' "$C" || true
+          echo '==== nfqueue/nft_queue now ===='
+          grep -nE 'NETFILTER_NETLINK_QUEUE|NFT_QUEUE' "$C" || true
 
-      - name: Configure target + packages
+      - name: Configure target + kernel BTF + packages
         working-directory: owrt
         run: |
           { echo 'CONFIG_TARGET_zte=y'; \
             echo 'CONFIG_TARGET_zte_zx279133=y'; \
-            echo 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y'; } > .config
+            echo 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y'; \
+            echo 'CONFIG_KERNEL_DEBUG_INFO=y'; \
+            echo '# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set'; \
+            echo 'CONFIG_KERNEL_DEBUG_INFO_BTF=y'; \
+            echo 'CONFIG_PACKAGE_kmod-veth=y'; \
+            echo 'CONFIG_PACKAGE_kmod-sched-core=y'; \
+            echo 'CONFIG_PACKAGE_kmod-sched-bpf=y'; \
+            echo 'CONFIG_PACKAGE_kmod-nft-queue=y'; \
+            echo 'CONFIG_PACKAGE_kmod-nfnetlink-queue=y'; \
+            echo 'CONFIG_PACKAGE_libstdcpp=y'; \
+            echo 'CONFIG_PACKAGE_libbpf1=y'; } > .config
           make defconfig
-          for p in kmod-veth kmod-sched-core kmod-sched-bpf kmod-nft-queue kmod-nfnetlink-queue libstdcpp libbpf1; do
-            echo "CONFIG_PACKAGE_$p=y" >> .config
-          done
-          make defconfig
-          echo '==== selected packages ===='
-          grep -E 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y|CONFIG_PACKAGE_(kmod-veth|kmod-sched-core|kmod-sched-bpf|kmod-nft-queue|kmod-nfnetlink-queue|libstdcpp|libbpf1)=y' .config || true
+          echo '==== key selections ===='
+          grep -E 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y|CONFIG_KERNEL_DEBUG_INFO_BTF=y|CONFIG_DWARVES=y|CONFIG_PACKAGE_(kmod-veth|kmod-sched-core|kmod-sched-bpf|kmod-nft-queue|kmod-nfnetlink-queue|libstdcpp|libbpf1)=y' .config || true
 
       - name: Build image
         working-directory: owrt
         run: |
           make -j"$(nproc)" || make -j"$(nproc)" V=s
 
-      - name: Verify built kernel artifacts
+      - name: Verify built artifacts
         if: always()
         run: |
           cd owrt 2>/dev/null || { echo 'no owrt dir (build did not start)'; exit 0; }
-          echo '==== vmlinux BTF ===='
-          find build_dir -type f -name 'vmlinux' -path '*linux-7*' 2>/dev/null | head -1
+          echo '==== vmlinux BTF section ===='
+          find build_dir -type f -name 'vmlinux' -path '*linux-*' 2>/dev/null | head -1 | while read v; do echo "$v"; readelf -S "$v" 2>/dev/null | grep -i BTF || echo 'no .BTF section'; done
           echo '==== built modules ===='
           find bin -type f \( -name 'veth.ko' -o -name 'sch_ingress.ko' -o -name 'cls_bpf.ko' -o -name 'act_bpf.ko' -o -name 'nft_queue.ko' -o -name 'nfnetlink_queue.ko' \) 2>/dev/null || true
           echo '==== output images ===='
