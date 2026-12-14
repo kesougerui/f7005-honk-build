@@ -1,8 +1,6 @@
 name: build-f7005-honk
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
 permissions:
   contents: read
 jobs:
@@ -21,8 +19,8 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends \
             build-essential ca-certificates device-tree-compiler file gawk gcc gettext \
-            libncurses-dev patch perl python3 python3-distutils rsync unzip wget xz-utils zstd \
-            libelf-dev libdw-dev libssl-dev bc git subversion bzip2 flex bison \
+            libncurses-dev patch perl python3 rsync unzip wget xz-utils zstd \
+            libelf-dev libdw-dev libssl-dev bc git subversion bzip2 flex bison swig \
             cmake zlib1g-dev libzstd-dev libbpf-dev libcap-dev
 
       - name: Build pahole/dwarves for BTF
@@ -66,8 +64,8 @@ jobs:
 
       - name: Verify built kernel artifacts
         if: always()
-        working-directory: owrt
         run: |
+          cd owrt 2>/dev/null || { echo 'no owrt dir (build did not start)'; exit 0; }
           echo '==== vmlinux BTF ===='
           find build_dir -type f -name 'vmlinux' -path '*linux-7*' 2>/dev/null | head -1
           echo '==== built modules ===='
