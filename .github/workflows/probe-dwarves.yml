@@ -1,0 +1,38 @@
+name: probe-dwarves
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: deps
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential cmake libelf-dev libdw-dev zlib1g-dev libzstd-dev bzip2 libcap-dev libbpf-dev bison flex pkg-config
+      - name: try build dwarves 1.31
+        run: |
+          cd /tmp
+          wget -q https://fedorapeople.org/~acme/dwarves/dwarves-1.31.tar.xz
+          tar xf dwarves-1.31.tar.xz
+          cd dwarves-1.31
+          mkdir -p build1 && cd build1
+          echo '===== ATTEMPT1 default ====='
+          if cmake -D__LIB=lib .. >/tmp/c1.log 2>&1 && make -j"$(nproc)" >/tmp/b1.log 2>&1; then
+            echo 'ATTEMPT1 OK'; ls -la pahole
+          else
+            echo 'ATTEMPT1 FAIL'; echo '--- cmake tail ---'; tail -5 /tmp/c1.log; echo '--- make tail ---'; tail -25 /tmp/b1.log
+          fi
+      - name: attempt2 with WERROR off
+        if: always()
+        run: |
+          cd /tmp/dwarves-1.31 || exit 0
+          rm -rf build2 && mkdir build2 && cd build2
+          echo '===== ATTEMPT2 WERROR=OFF + Wno-discarded-qualifiers ====='
+          if cmake -D__LIB=lib -DWERROR=OFF -DCMAKE_C_FLAGS="-Wno-error -Wno-discarded-qualifiers" .. >/tmp/c2.log 2>&1 && make -j"$(nproc)" >/tmp/b2.log 2>&1; then
+            echo 'ATTEMPT2 OK'; ls -la pahole
+          else
+            echo 'ATTEMPT2 FAIL'; echo '--- make tail ---'; tail -30 /tmp/b2.log
+          fi
