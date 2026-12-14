@@ -33,6 +33,14 @@ jobs:
           grep -q 'OPENWRT_NOWERROR' "$M" || printf '\n# OPENWRT_NOWERROR: bundled libbpf fails with -Werror on new gcc\nCMAKE_HOST_OPTIONS += -DWERROR=OFF\nCMAKE_HOST_OPTIONS += "-DCMAKE_C_FLAGS=-Wno-error -Wno-discarded-qualifiers"\n' >> "$M"
           echo '==== dwarves Makefile tail ===='; tail -6 "$M"
 
+      - name: Install feeds (packages/luci/routing/telephony)
+        working-directory: owrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          echo '==== luci package available? ===='
+          test -d package/feeds/luci/luci && echo 'luci feed installed' || echo 'luci feed MISSING'
+
       - name: Enable kernel nfqueue/nft_queue in target config
         working-directory: owrt
         run: |
